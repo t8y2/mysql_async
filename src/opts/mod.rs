@@ -717,6 +717,13 @@ pub(crate) struct MysqlOpts {
     /// still send legacy EOF packets.
     deprecate_eof: bool,
 
+    /// Enables `CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS` capability (defaults to `false`).
+    ///
+    /// When enabled, MySQL servers with `disconnect_on_expired_password=ON` allow an expired
+    /// account to authenticate into sandbox mode instead of disconnecting with `ERROR 1862`,
+    /// so the client can reset the password via `ALTER USER` / `SET PASSWORD`.
+    can_handle_expired_passwords: bool,
+
     /// Enables Client-Side Cleartext Pluggable Authentication (defaults to `false`).
     ///
     /// Enables client to send passwords to the server as cleartext, without hashing or encryption
@@ -1158,6 +1165,12 @@ impl Opts {
         self.inner.mysql_opts.deprecate_eof
     }
 
+    /// Returns `true` if `CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS` capability is enabled
+    /// (defaults to `false`).
+    pub fn can_handle_expired_passwords(&self) -> bool {
+        self.inner.mysql_opts.can_handle_expired_passwords
+    }
+
     /// Returns `true` if `mysql_clear_password` plugin support is enabled (defaults to `false`).
     ///
     /// `mysql_clear_password` enables client to send passwords to the server as cleartext, without
@@ -1201,6 +1214,9 @@ impl Opts {
 
         if self.deprecate_eof() {
             out |= CapabilityFlags::CLIENT_DEPRECATE_EOF;
+        }
+        if self.can_handle_expired_passwords() {
+            out |= CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS;
         }
         if self.inner.mysql_opts.db_name.is_some() {
             out |= CapabilityFlags::CLIENT_CONNECT_WITH_DB;
@@ -1253,6 +1269,7 @@ impl Default for MysqlOpts {
             secure_auth: true,
             client_found_rows: false,
             deprecate_eof: true,
+            can_handle_expired_passwords: false,
             enable_cleartext_plugin: false,
             connect_attributes: None,
         }
@@ -1581,6 +1598,13 @@ impl OptsBuilder {
     /// Enables or disables `CLIENT_DEPRECATE_EOF` capability. See [`Opts::deprecate_eof`].
     pub fn deprecate_eof(mut self, deprecate_eof: bool) -> Self {
         self.opts.deprecate_eof = deprecate_eof;
+        self
+    }
+
+    /// Enables or disables `CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS` capability.
+    /// See [`Opts::can_handle_expired_passwords`].
+    pub fn can_handle_expired_passwords(mut self, can_handle_expired_passwords: bool) -> Self {
+        self.opts.can_handle_expired_passwords = can_handle_expired_passwords;
         self
     }
 
@@ -2221,6 +2245,22 @@ mod test {
         assert!(!legacy_eof_opts
             .get_capabilities()
             .contains(CapabilityFlags::CLIENT_DEPRECATE_EOF));
+    }
+
+    #[test]
+    fn can_handle_expired_passwords_capability_can_be_enabled() {
+        let default_opts = Opts::default();
+        assert!(!default_opts.can_handle_expired_passwords());
+        assert!(!default_opts
+            .get_capabilities()
+            .contains(CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS));
+
+        let expired_opts =
+            Opts::from(super::OptsBuilder::default().can_handle_expired_passwords(true));
+        assert!(expired_opts.can_handle_expired_passwords());
+        assert!(expired_opts
+            .get_capabilities()
+            .contains(CapabilityFlags::CLIENT_CAN_HANDLE_EXPIRED_PASSWORDS));
     }
 
     #[test]
